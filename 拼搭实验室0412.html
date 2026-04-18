@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>拼搭实验室-大文字清晰版</title>
+    <style>
+        :root {
+            --primary-orange: #ff661a;
+            --primary-red: #e63939;
+            --primary-blue: #2196F3;
+            --primary-green: #4CAF50;
+            --bg-color: #f5f5f0;
+            --unit-size: 80px; 
+        }
+
+        body {
+            font-family: "Microsoft YaHei", sans-serif;
+            background-color: var(--bg-color);
+            margin: 0;
+            display: flex;
+            height: 100vh;
+            overflow: hidden;
+            touch-action: none;
+        }
+
+        #sidebar {
+            width: 200px;
+            background: white;
+            padding: 15px;
+            box-shadow: 2px 0 15px rgba(0,0,0,0.1);
+            display: flex;
+            flex-direction: column;
+            gap: 15px;
+            z-index: 6000;
+            flex-shrink: 0;
+        }
+
+        h2 { color: #333; margin: 0; font-size: 18px; text-align: center; }
+
+        .control-group {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            font-size: 14px;
+        }
+
+        .btn-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 10px;
+        }
+
+        button {
+            padding: 10px;
+            border: none;
+            border-radius: 8px;
+            color: white;
+            cursor: pointer;
+            font-size: 14px;
+            font-weight: bold;
+            user-select: none;
+            transition: all 0.2s;
+        }
+
+        .btn-red { background-color: var(--primary-red); }
+        .btn-blue { background-color: var(--primary-blue); }
+        .btn-green { background-color: var(--primary-green); }
+        .btn-gray { background-color: #7a7a7a; }
+        .btn-active { outline: 3px solid #333; transform: scale(0.96); box-shadow: inset 0 2px 5px rgba(0,0,0,0.2); }
+
+        .counter { display: flex; gap: 5px; }
+        .counter button {
+            width: 32px; height: 32px; padding: 0;
+            background: #eee; color: #333; border: 1px solid #ccc;
+        }
+
+        #container { flex-grow: 1; position: relative; overflow: hidden; }
+
+        #canvas-bg {
+            position: absolute; top: 0; left: 0; right: 0; bottom: 0;
+            background-image: radial-gradient(#d1d1d1 1.5px, transparent 1.5px);
+            background-size: var(--unit-size) var(--unit-size);
+            z-index: 1;
+        }
+
+        #drawing-canvas { position: absolute; top: 0; left: 0; z-index: 5000; pointer-events: none; }
+        #drawing-canvas.active { pointer-events: auto; cursor: crosshair; }
+
+        .square {
+            position: absolute; background: #fff; border: 2px solid #333;
+            box-sizing: border-box; z-index: 100; touch-action: none;
+            box-shadow: 3px 3px 6px rgba(0,0,0,0.1);
+        }
+
+        .trace-item { position: absolute; z-index: 200; touch-action: none; cursor: move; }
+        
+        .reveal-mode-active .trace-item {
+            cursor: pointer;
+            filter: drop-shadow(0 0 8px rgba(230, 57, 57, 0.4));
+        }
+
+        .trace-index {
+            position: absolute; top: -28px; left: -12px;
+            background: var(--primary-red); color: white;
+            width: 24px; height: 24px; border-radius: 50%;
+            display: flex; align-items: center; justify-content: center;
+            font-size: 13px; font-weight: bold; pointer-events: none;
+        }
+
+        /* 优化重点：文字变大，样式加重 */
+        .trace-label {
+            position: absolute; bottom: -45px; left: 50%;
+            transform: translateX(-50%); color: var(--primary-red);
+            font-weight: 900; white-space: nowrap; 
+            font-size: 24px; /* 从16px增加到24px */
+            pointer-events: none; background: #fff;
+            padding: 6px 15px; border-radius: 8px; border: 3px solid var(--primary-red);
+            display: none;
+            box-shadow: 0 4px 10px rgba(0,0,0,0.2);
+            z-index: 300;
+        }
+
+        svg { overflow: visible; display: block; pointer-events: none; }
+    </style>
+</head>
+<body>
+
+    <div id="sidebar">
+        <h2>拼搭实验室</h2>
+        <div class="control-group">
+            <span>边长: <strong id="sideVal">1</strong> cm</span>
+            <div class="counter">
+                <button id="sideDec">-</button>
+                <button id="sideInc">+</button>
+            </div>
+        </div>
+        <div class="control-group">
+            <span>数量: <strong id="countVal">6</strong> 个</span>
+            <div class="counter">
+                <button id="countDec">-</button>
+                <button id="countInc">+</button>
+            </div>
+        </div>
+        <hr style="width:100%; border:0; border-top:1px solid #eee;">
+        <div class="btn-panel">
+            <button class="btn-green" id="btnRevealMode">揭晓周长：关</button>
+            <button class="btn-blue" id="btnPen">自由画笔：关</button>
+            <button class="btn-gray" id="btnClearPen">清除笔迹</button>
+            <button class="btn-red" id="btnTrace">拓印周长</button>
+            <button class="btn-gray" id="btnReset">完全重置</button>
+        </div>
+    </div>
+
+    <div id="container">
+        <div id="canvas-bg"></div>
+        <canvas id="drawing-canvas"></canvas>
+    </div>
+
+<script>
+    document.addEventListener('DOMContentLoaded', function() {
+        let sideCM = 1;
+        const PIXEL_UNIT = 80; 
+        let count = 6;
+        let traceCount = 0; 
+        let zIndexCounter = 1000;
+        let isDrawingMode = false;
+        let isRevealMode = false;
+
+        const container = document.getElementById('container');
+        const drawCanvas = document.getElementById('drawing-canvas');
+        const ctx = drawCanvas.getContext('2d');
+
+        function resizeCanvas() {
+            drawCanvas.width = container.offsetWidth;
+            drawCanvas.height = container.offsetHeight;
+        }
+        window.addEventListener('resize', resizeCanvas);
+        resizeCanvas();
+
+        let painting = false;
+        function startPosition(e) { if (!isDrawingMode) return; painting = true; draw(e); }
+        function finishedPosition() { painting = false; ctx.beginPath(); }
+        function draw(e) {
+            if (!painting || !isDrawingMode) return;
+            e.preventDefault();
+            const rect = drawCanvas.getBoundingClientRect();
+            const x = (e.touches ? e.touches[0].clientX : e.clientX) - rect.left;
+            const y = (e.touches ? e.touches[0].clientY : e.clientY) - rect.top;
+            ctx.lineWidth = 4; ctx.lineCap = 'round'; ctx.strokeStyle = "#2196F3";
+            ctx.lineTo(x, y); ctx.stroke(); ctx.beginPath(); ctx.moveTo(x, y);
+        }
+
+        drawCanvas.addEventListener('mousedown', startPosition);
+        drawCanvas.addEventListener('touchstart', startPosition);
+        document.addEventListener('mouseup', finishedPosition);
+        document.addEventListener('touchend', finishedPosition);
+        drawCanvas.addEventListener('mousemove', draw);
+        drawCanvas.addEventListener('touchmove', draw);
+
+        document.getElementById('btnPen').onclick = function() {
+            isDrawingMode = !isDrawingMode;
+            if(isDrawingMode) { isRevealMode = false; updateRevealUI(); }
+            this.innerText = isDrawingMode ? "自由画笔：开" : "自由画笔：关";
+            this.classList.toggle('btn-active', isDrawingMode);
+            drawCanvas.classList.toggle('active', isDrawingMode);
+        };
+
+        document.getElementById('btnRevealMode').onclick = function() {
+            isRevealMode = !isRevealMode;
+            if(isRevealMode) { isDrawingMode = false; updatePenUI(); }
+            updateRevealUI();
+        };
+
+        function updatePenUI() {
+            const btn = document.getElementById('btnPen');
+            btn.innerText = "自由画笔：关";
+            btn.classList.remove('btn-active');
+            drawCanvas.classList.remove('active');
+        }
+
+        function updateRevealUI() {
+            const btn = document.getElementById('btnRevealMode');
+            btn.innerText = isRevealMode ? "揭晓周长：开" : "揭晓周长：关";
+            btn.classList.toggle('btn-active', isRevealMode);
+            container.classList.toggle('reveal-mode-active', isRevealMode);
+        }
+
+        document.getElementById('btnClearPen').onclick = () => ctx.clearRect(0, 0, drawCanvas.width, drawCanvas.height);
+
+        function makeDraggable(el, isSnap) {
+            let startX, startY, initialLeft, initialTop;
+            function onStart(e) {
+                if (isRevealMode && el.classList.contains('trace-item')) {
+                    const label = el.querySelector('.trace-label');
+                    if (label) label.style.display = 'block';
+                }
+                if (isDrawingMode) return;
+                e.stopPropagation();
+                if(e.cancelable) e.preventDefault();
+                zIndexCounter++; el.style.zIndex = zIndexCounter;
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                startX = clientX; startY = clientY;
+                initialLeft = parseInt(el.style.left) || 0;
+                initialTop = parseInt(el.style.top) || 0;
+                document.addEventListener('mousemove', onMove, { passive: false });
+                document.addEventListener('touchmove', onMove, { passive: false });
+                document.addEventListener('mouseup', onEnd);
+                document.addEventListener('touchend', onEnd);
+            }
+            function onMove(e) {
+                if(e.cancelable) e.preventDefault(); 
+                const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+                const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+                let dx = clientX - startX; let dy = clientY - startY;
+                let newX = initialLeft + dx; let newY = initialTop + dy;
+                if (isSnap) {
+                    newX = Math.round(newX / PIXEL_UNIT) * PIXEL_UNIT;
+                    newY = Math.round(newY / PIXEL_UNIT) * PIXEL_UNIT;
+                }
+                el.style.left = newX + 'px'; el.style.top = newY + 'px';
+            }
+            function onEnd() {
+                document.removeEventListener('mousemove', onMove);
+                document.removeEventListener('touchmove', onMove);
+                document.removeEventListener('mouseup', onEnd);
+                document.removeEventListener('touchend', onEnd);
+            }
+            el.addEventListener('mousedown', onStart);
+            el.addEventListener('touchstart', onStart, { passive: false });
+        }
+
+        function size() { return sideCM * PIXEL_UNIT; }
+
+        function createSquare() {
+            const sq = document.createElement('div');
+            sq.className = 'square';
+            sq.style.width = size() + 'px'; sq.style.height = size() + 'px';
+            const x = Math.floor(Math.random() * (container.offsetWidth - 300) / PIXEL_UNIT) * PIXEL_UNIT + 80;
+            const y = Math.floor(Math.random() * (container.offsetHeight - 300) / PIXEL_UNIT) * PIXEL_UNIT + 80;
+            sq.style.left = x + 'px'; sq.style.top = y + 'px';
+            makeDraggable(sq, true);
+            container.appendChild(sq);
+        }
+
+        function fullReset() {
+            container.querySelectorAll('.square, .trace-item').forEach(it => it.remove());
+            traceCount = 0;
+            document.getElementById('sideVal').innerText = sideCM;
+            document.getElementById('countVal').innerText = count;
+            for (let i = 0; i < count; i++) createSquare();
+        }
+
+        function changeCount(delta) {
+            let currentSquares = document.querySelectorAll('.square');
+            if (delta > 0) { for(let i=0; i<delta; i++) { count++; createSquare(); } } 
+            else { for(let i=0; i<Math.abs(delta); i++) { if (count > 0) { count--; let lastSq = currentSquares[currentSquares.length - 1 - i]; if(lastSq) lastSq.remove(); } } }
+            document.getElementById('countVal').innerText = count;
+        }
+
+        function changeSide(delta) {
+            if (sideCM + delta < 1) return;
+            sideCM += delta;
+            document.getElementById('sideVal').innerText = sideCM;
+            document.querySelectorAll('.square').forEach(sq => { sq.style.width = size() + 'px'; sq.style.height = size() + 'px'; });
+        }
+
+        function trace() {
+            const squares = Array.from(document.querySelectorAll('.square'));
+            if (squares.length === 0) return;
+            const s = size(); const gridCells = new Set();
+            let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+
+            squares.forEach(sq => {
+                const x = parseInt(sq.style.left); const y = parseInt(sq.style.top);
+                minX = Math.min(minX, x); minY = Math.min(minY, y);
+                maxX = Math.max(maxX, x + s); maxY = Math.max(maxY, y + s);
+                for(let i = 0; i < sideCM; i++) for(let j = 0; j < sideCM; j++) gridCells.add(`${x + i*PIXEL_UNIT},${y + j*PIXEL_UNIT}`);
+            });
+
+            let perimeterUnits = 0;
+            let outerPathD = "", innerPathD = "";
+
+            gridCells.forEach(cell => {
+                const [x, y] = cell.split(',').map(Number);
+                const relX = x - minX; const relY = y - minY;
+                if (!gridCells.has(`${x},${y - PIXEL_UNIT}`)) { outerPathD += `M${relX},${relY} L${relX + PIXEL_UNIT},${relY} `; perimeterUnits++; }
+                else { innerPathD += `M${relX},${relY} L${relX + PIXEL_UNIT},${relY} `; }
+                if (!gridCells.has(`${x},${y + PIXEL_UNIT}`)) { outerPathD += `M${relX},${relY + PIXEL_UNIT} L${relX + PIXEL_UNIT},${relY + PIXEL_UNIT} `; perimeterUnits++; }
+                if (!gridCells.has(`${x - PIXEL_UNIT},${y}`)) { outerPathD += `M${relX},${relY} L${relX},${relY + PIXEL_UNIT} `; perimeterUnits++; }
+                else { innerPathD += `M${relX},${relY} L${relX},${relY + PIXEL_UNIT} `; }
+                if (!gridCells.has(`${x + PIXEL_UNIT},${y}`)) { outerPathD += `M${relX + PIXEL_UNIT},${relY} L${relX + PIXEL_UNIT},${relY + PIXEL_UNIT} `; perimeterUnits++; }
+            });
+
+            traceCount++;
+            const item = document.createElement('div');
+            item.className = 'trace-item';
+            item.style.left = minX + 'px'; item.style.top = minY + 'px';
+            zIndexCounter++; item.style.zIndex = zIndexCounter;
+            
+            const idx = document.createElement('div'); idx.className = 'trace-index'; idx.innerText = traceCount;
+            // 默认文案优化
+            const lbl = document.createElement('div'); lbl.className = 'trace-label'; lbl.innerText = `周长: ${perimeterUnits} cm`;
+            
+            const svgNS = "http://www.w3.org/2000/svg";
+            const svg = document.createElementNS(svgNS, "svg");
+            const w = maxX - minX; const h = maxY - minY;
+            svg.setAttribute("width", w); svg.setAttribute("height", h);
+
+            const innerPath = document.createElementNS(svgNS, "path");
+            innerPath.setAttribute("d", innerPathD); innerPath.setAttribute("stroke", "var(--primary-red)");
+            innerPath.setAttribute("stroke-width", "1.5"); innerPath.setAttribute("stroke-dasharray", "6,6"); innerPath.setAttribute("fill", "none");
+            svg.appendChild(innerPath);
+
+            const outerPath = document.createElementNS(svgNS, "path");
+            outerPath.setAttribute("d", outerPathD); outerPath.setAttribute("stroke", "var(--primary-red)");
+            outerPath.setAttribute("stroke-width", "5"); outerPath.setAttribute("fill", "rgba(0,0,0,0)");
+            outerPath.style.pointerEvents = "auto";
+            svg.appendChild(outerPath);
+
+            item.appendChild(idx); item.appendChild(svg); item.appendChild(lbl);
+            item.style.width = w + 'px'; item.style.height = h + 'px';
+            container.appendChild(item);
+            makeDraggable(item, false);
+        }
+
+        document.getElementById('sideInc').onclick = () => changeSide(1);
+        document.getElementById('sideDec').onclick = () => changeSide(-1);
+        document.getElementById('countInc').onclick = () => changeCount(1);
+        document.getElementById('countDec').onclick = () => changeCount(-1);
+        document.getElementById('btnReset').onclick = fullReset;
+        document.getElementById('btnTrace').onclick = trace;
+        fullReset();
+    });
+</script>
+</body>
+</html>
